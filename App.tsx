@@ -19,6 +19,9 @@ import {
   addItem,
   Checklist,
   clearTicks,
+  configureReminder,
+  monthlyReminder,
+  moveItem,
   createChecklist,
   doneCount,
   formatDay,
@@ -38,7 +41,8 @@ import { DetailScreen } from './src/DetailScreen';
 import { deletePhotoFiles } from './src/photos';
 import { onClearRequest, syncReminder, takeClearRequest } from './src/reminder';
 import { loadChecklist, saveChecklist } from './src/storage';
-import { Colors, TEXT_COLORS, ThemeName, THEMES } from './src/theme';
+import { Settings } from './src/Settings';
+import { Colors, rowTextColor, ThemeName, THEMES } from './src/theme';
 import { updateWidgets } from './src/widgetBridge';
 
 const THEME_KEY = 'monthly-checklist/theme';
@@ -48,16 +52,16 @@ const MAX_TITLE_LENGTH = 5_000;
 
 type RowProps = {
   item: Item;
+  checkedColor?: Item['color'];
   colors: Colors;
   themeName: ThemeName;
   onToggle: () => void;
   onOpen: () => void;
 };
 
-function Row({ item, colors, themeName, onToggle, onOpen }: RowProps) {
+function Row({ item, checkedColor, colors, themeName, onToggle, onOpen }: RowProps) {
   const summary = rowSummary(item);
   const isTask = item.kind !== 'text';
-  const baseColor = item.done ? colors.muted : colors.text;
   return (
     <View style={[styles.row, { borderBottomColor: colors.line }]}>
       {isTask && (
@@ -89,7 +93,7 @@ function Row({ item, colors, themeName, onToggle, onOpen }: RowProps) {
             numberOfLines={2}
             style={[
               styles.title,
-              { color: item.color ? TEXT_COLORS[themeName][item.color] : baseColor },
+              { color: rowTextColor(item, themeName, checkedColor) },
               item.done && styles.titleDone,
             ]}
           >
@@ -112,6 +116,8 @@ function ChecklistScreen() {
   const [now, setNow] = useState(() => Date.now());
   const [loadFailed, setLoadFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sorting, setSorting] = useState(false);
   const [draft, setDraft] = useState('');
   const [draftKind, setDraftKind] = useState<'task' | 'text'>('task');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -121,7 +127,7 @@ function ChecklistScreen() {
   // Bumped by every change to the list, so a slower reload from storage cannot undo it.
   const loadGeneration = useRef(0);
   const detailOpen = useRef(false);
-  detailOpen.current = openId !== null;
+  useEffect(() => { detailOpen.current = openId !== null; }, [openId]);
 
   const themeName: ThemeName = themeChoice ?? (systemTheme === 'dark' ? 'dark' : 'light');
   const colors = THEMES[themeName];
@@ -189,24 +195,29 @@ function ChecklistScreen() {
 
   const ticked = list !== null && hasTicks(list);
   const due = list !== null && isResetDue(list, now);
-  const reminderAt = list !== null && ticked ? reminderTime(list, now) : null;
+  const reminderAt = list !== null && monthlyReminder(list).enabled && ticked ? reminderTime(list, now) : null;
 
   // With nothing to clear there is nothing to remind about, so the date just moves on.
   useEffect(() => {
-    if (due && !ticked) setList((current) => current && clearTicks(current, Date.now()));
+    if (!due || ticked) return;
+    const timer = setTimeout(() => setList((current) =>
+      current && !hasTicks(current) && isResetDue(current, Date.now())
+        ? clearTicks(current, Date.now()) : current), 0);
+    return () => clearTimeout(timer);
   }, [due, ticked]);
 
+  const loaded = list !== null;
   useEffect(() => {
-    if (!list) return;
+    if (!loaded) return;
     // A refused or failed notification is not fatal: the banner in the app still appears.
     syncReminder(reminderAt).catch(() => {});
-  }, [list === null, reminderAt]);
+  }, [loaded, reminderAt]);
 
   const submit = () => {
     if (!list || !draft.trim()) return;
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     scrollToNewItem.current = true;
-    setList(addItem(list, draft, id, draftKind));
+    setList((current) => current && addItem(current, draft, id, draftKind));
     setDraft('');
   };
 
@@ -255,14 +266,22 @@ function ChecklistScreen() {
             </Text>
           </Pressable>
         </View>
+        <View style={{ flexDirection: 'row', gap: 20 }}>
+          <Pressable accessibilityRole="button" style={styles.clearButton} onPress={() => setSettingsOpen(true)}>
+            <Text style={[styles.clearLabel, { color: colors.accent }]}>Настройки</Text>
+          </Pressable>
+          {list.items.length > 1 && <Pressable accessibilityRole="button" style={styles.clearButton} onPress={() => setSorting(!sorting)}>
+            <Text style={[styles.clearLabel, { color: colors.accent }]}>{sorting ? 'Готово' : 'Изменить порядок'}</Text>
+          </Pressable>}
+        </View>
         {tasks > 0 && (
           <Text style={[styles.subheading, { color: colors.muted }]}>
             Выполнено {doneCount(list)} из {tasks}
           </Text>
         )}
-        {!due && (
+        {monthlyReminder(list).enabled && !due && (
           <Text style={[styles.subheading, { color: colors.muted }]}>
-            Напоминание снять галочки: {formatDay(list.nextResetAt)}
+            Напоминание снять галочки: {formatDay(list.nextResetAt)}, {String(monthlyReminder(list).hour).padStart(2, '0')}:{String(monthlyReminder(list).minute).padStart(2, '0')}
           </Text>
         )}
         {ticked && !due && (
@@ -281,7 +300,7 @@ function ChecklistScreen() {
       {due && ticked && (
         <View style={[styles.banner, { backgroundColor: colors.bannerBackground }]}>
           <Text style={[styles.bannerText, { color: colors.text }]}>
-            Прошёл месяц. Пора снять галочки и начать заново.
+            Пора снять галочки и начать заново.
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -313,9 +332,12 @@ function ChecklistScreen() {
             Здесь пока пусто. Добавьте первую строку внизу.
           </Text>
         }
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <View style={{ flex: 1 }}>
           <Row
             item={item}
+            checkedColor={list.checkedColor}
             colors={colors}
             themeName={themeName}
             onToggle={() =>
@@ -323,6 +345,17 @@ function ChecklistScreen() {
             }
             onOpen={() => setOpenId(item.id)}
           />
+          </View>
+          {sorting && list.items.length > 1 && ([-1, 1] as const).map((direction) => {
+            const disabled = index + direction < 0 || index + direction >= list.items.length;
+            return <Pressable key={direction} accessibilityRole="button" disabled={disabled}
+              accessibilityLabel={`${direction < 0 ? 'Поднять' : 'Опустить'}: ${item.title}`}
+              onPress={() => setList((current) => current && moveItem(current, item.id, direction))}
+              style={{ width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.3 : 1 }}>
+              <Text style={{ color: colors.accent, fontSize: 22 }}>{direction < 0 ? '↑' : '↓'}</Text>
+            </Pressable>;
+          })}
+          </View>
         )}
       />
 
@@ -367,10 +400,23 @@ function ChecklistScreen() {
         </View>
       </View>
 
+      {settingsOpen && <Settings list={list} theme={themeName} onClose={() => setSettingsOpen(false)}
+        onSave={(reminder, checkedColor) => {
+          setList((current) => {
+            if (!current) return current;
+            const old = monthlyReminder(current);
+            const changed = old.day !== reminder.day || old.hour !== reminder.hour ||
+              old.minute !== reminder.minute || old.enabled !== reminder.enabled;
+            return { ...(changed ? configureReminder(current, reminder, Date.now()) : current), checkedColor };
+          });
+          setSettingsOpen(false);
+        }}
+      />}
       {openItem && (
         <DetailScreen
           key={openItem.id}
           item={openItem}
+          checkedColor={list.checkedColor}
           colors={colors}
           themeName={themeName}
           onClose={() => setOpenId(null)}

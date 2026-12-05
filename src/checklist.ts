@@ -1,4 +1,4 @@
-export const TEXT_COLOR_NAMES = ['red', 'orange', 'green', 'blue', 'purple'] as const;
+export const TEXT_COLOR_NAMES = ['gray', 'red', 'orange', 'green', 'blue', 'purple', 'teal', 'pink', 'brown'] as const;
 export type TextColorName = (typeof TEXT_COLOR_NAMES)[number];
 
 export type Note = {
@@ -12,6 +12,7 @@ export type Item = {
   done: boolean;
   /** When the tick was set. Missing on ticks saved by versions that did not record it. */
   doneAt?: number;
+  history?: number[];
   /** 'text' is a plain row without a checkbox. Rows without this field have a checkbox. */
   kind?: 'text';
   /** Missing means the theme's normal text colour. */
@@ -27,9 +28,29 @@ export type Checklist = {
   anchor: number;
   /** The moment the next reminder to clear the ticks is due. */
   nextResetAt: number;
+  reminder?: MonthlyReminder;
+  checkedColor?: TextColorName;
 };
 
-const REMINDER_HOUR = 10;
+export type MonthlyReminder = { enabled: boolean; day: number; hour: number; minute: number };
+
+export function monthlyReminder(list: Checklist): MonthlyReminder {
+  return list.reminder ?? { enabled: true, day: new Date(list.anchor).getDate(), hour: 10, minute: 0 };
+}
+
+function nextMonthlyDate(settings: MonthlyReminder, now: number): number {
+  const date = new Date(now);
+  const year = date.getFullYear();
+  const month = date.getMonth();
+  const candidate = (m: number) => new Date(year, m,
+    Math.min(settings.day, new Date(year, m + 1, 0).getDate()), settings.hour, settings.minute).getTime();
+  const current = candidate(month);
+  return current > now ? current : candidate(month + 1);
+}
+
+export function configureReminder(list: Checklist, reminder: MonthlyReminder, now: number): Checklist {
+  return { ...list, reminder, nextResetAt: nextMonthlyDate(reminder, now) };
+}
 
 function startOfDay(time: number): number {
   const date = new Date(time);
@@ -54,7 +75,7 @@ export function createChecklist(now: number): Checklist {
 }
 
 export function isResetDue(list: Checklist, now: number): boolean {
-  return now >= list.nextResetAt;
+  return monthlyReminder(list).enabled && now >= list.nextResetAt;
 }
 
 export function hasTicks(list: Checklist): boolean {
@@ -63,24 +84,25 @@ export function hasTicks(list: Checklist): boolean {
 
 /** Clears every tick and moves the reminder to the next date that is still ahead. */
 export function clearTicks(list: Checklist, now: number): Checklist {
-  let months = 1;
-  while (addMonths(list.anchor, months) <= now) months += 1;
+
+  const schedule = monthlyReminder(list);
+  const nextResetAt = nextMonthlyDate(list.reminder ? schedule : { ...schedule, hour: 0 }, now);
   return {
     ...list,
     items: list.items.map(({ doneAt: _doneAt, ...item }) => ({ ...item, done: false })),
-    nextResetAt: addMonths(list.anchor, months),
+    nextResetAt,
   };
 }
 
 /**
- * When the phone notification should fire: at 10:00 on the reminder date, or
- * the next 10:00 still ahead if that date has already passed.
+ * Uses the chosen local time, including when the due date is overdue.
  */
 export function reminderTime(list: Checklist, now: number): number {
+  const { hour, minute } = monthlyReminder(list);
   const day = new Date(Math.max(list.nextResetAt, startOfDay(now)));
-  const time = new Date(day.getFullYear(), day.getMonth(), day.getDate(), REMINDER_HOUR);
+  const time = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute);
   if (time.getTime() > now) return time.getTime();
-  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, REMINDER_HOUR).getTime();
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1, hour, minute).getTime();
 }
 
 export function addItem(
@@ -94,6 +116,15 @@ export function addItem(
   const item: Item = { id, title: trimmed, done: false };
   if (kind === 'text') item.kind = 'text';
   return { ...list, items: [...list.items, item] };
+}
+
+export function moveItem(list: Checklist, id: string, direction: -1 | 1): Checklist {
+  const index = list.items.findIndex((item) => item.id === id);
+  const target = index + direction;
+  if (index < 0 || target < 0 || target >= list.items.length) return list;
+  const items = [...list.items];
+  [items[index], items[target]] = [items[target], items[index]];
+  return { ...list, items };
 }
 
 /** A blank title is ignored, so clearing the text cannot lose the row by accident. */
@@ -183,7 +214,7 @@ export function toggleItem(list: Checklist, id: string, now: number): Checklist 
       const { doneAt: _doneAt, ...rest } = item;
       return { ...rest, done: false };
     }
-    return { ...item, done: true, doneAt: now };
+    return { ...item, done: true, doneAt: now, history: [now, ...(item.history ?? [])] };
   });
 }
 
@@ -219,7 +250,9 @@ export function parseChecklist(raw: string): Checklist | null {
       Number.isFinite(value.anchor) &&
       Number.isFinite(value.nextResetAt)
     ) {
-      return value;
+      return { ...value, items: value.items.map((item) =>
+        item.history === undefined && item.doneAt !== undefined
+          ? { ...item, history: [item.doneAt] } : item) };
     }
   } catch {
     // Handled by the null below.

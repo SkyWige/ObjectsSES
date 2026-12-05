@@ -7,6 +7,8 @@ import {
   addNote,
   addPhotos,
   clearTicks,
+  configureReminder,
+  moveItem,
   createChecklist,
   doneCount,
   editNote,
@@ -195,4 +197,39 @@ test('attachments and colours survive saving, and clearing ticks keeps them', ()
 
 test('dates are written in Russian', () => {
   assert.equal(formatDay(at(2026, 12, 5)), '5 декабря');
+});
+
+test('old timestamp is imported once and all check events survive clearing and kind changes', () => {
+  const now = at(2026, 12, 5);
+  const old = { ...createChecklist(now), items: [{ id: 'a', title: 'A', done: true, doneAt: now }] };
+  let list = parseChecklist(JSON.stringify(old))!;
+  list = toggleItem(toggleItem(list, 'a', now + 1), 'a', now + 2);
+  list = clearTicks(list, now + 3);
+  list = updateItem(list, 'a', item => withKind(item, 'text'));
+  assert.deepEqual(parseChecklist(JSON.stringify(list))!.items[0].history, [now + 2, now]);
+});
+
+test('task and text rows can trade places and stop at list boundaries', () => {
+  const list = addItem(withTickedItem(at(2026, 12, 5)), 'B', 'b', 'text');
+  const moved = moveItem(list, 'b', -1);
+  assert.deepEqual(moved.items, [list.items[1], list.items[0]]);
+  assert.equal(moveItem(moved, 'b', -1), moved);
+  assert.equal(moveItem(moved, 'a', 1), moved);
+  assert.deepEqual(moveItem(moved, 'b', 1), list);
+  assert.deepEqual(parseChecklist(JSON.stringify(moved)), moved);
+});
+
+test('custom monthly time clamps in February and returns to the 31st in March', () => {
+  const settings = { enabled: true, day: 31, hour: 18, minute: 45 };
+  const now = at(2027, 2, 1);
+  const list = configureReminder(withTickedItem(now), settings, now);
+  const due = new Date(2027, 1, 28, 18, 45).getTime();
+  assert.equal(reminderTime(list, now), due);
+  assert.equal(isResetDue(list, due - 1), false);
+  assert.equal(isResetDue(list, due), true);
+  assert.equal(clearTicks(list, due).nextResetAt, new Date(2027, 2, 31, 18, 45).getTime());
+  const off = configureReminder(list, { ...settings, enabled: false }, now);
+  assert.equal(isResetDue(off, due), false);
+  assert.equal(hasTicks(off), true);
+  assert.deepEqual(parseChecklist(JSON.stringify({ ...off, checkedColor: 'teal' }))?.checkedColor, 'teal');
 });

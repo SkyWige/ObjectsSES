@@ -26,7 +26,7 @@ const CLEAR_ACTION = 'clearTicks';
  * refused, the banner inside the app still shows the reminder. Widgets run in the
  * background and pass `ask: false`, because they cannot show the prompt.
  */
-export async function syncReminder(at: number | null, { ask = true } = {}): Promise<void> {
+async function applyReminder(at: number | null, { ask = true } = {}): Promise<void> {
   if (Platform.OS === 'web') return;
   await cancelScheduledNotificationAsync(REMINDER_ID);
   if (at === null) return;
@@ -49,7 +49,7 @@ export async function syncReminder(at: number | null, { ask = true } = {}): Prom
   await scheduleNotificationAsync({
     identifier: REMINDER_ID,
     content: {
-      title: 'Прошёл месяц',
+      title: 'Напоминание о галочках',
       body: 'Пора снять галочки в списке.',
       categoryIdentifier: CATEGORY_ID,
     },
@@ -88,4 +88,11 @@ export function onClearRequest(callback: () => void): () => void {
     callback();
   });
   return () => subscription.remove();
+}
+
+// Finish each update before applying a newer choice (including disabling reminders).
+let pending = Promise.resolve();
+export function syncReminder(at: number | null, options: { ask?: boolean } = {}): Promise<void> {
+  pending = pending.catch(() => {}).then(() => applyReminder(at, options));
+  return pending;
 }

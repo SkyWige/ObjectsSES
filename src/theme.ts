@@ -32,6 +32,7 @@ export type Colors = { [Key in keyof typeof THEMES.light]: string };
 /** Each colour keeps at least 4.5:1 contrast on its theme's background. */
 export const TEXT_COLORS: Record<ThemeName, Record<TextColorName, `#${string}`>> = {
   light: {
+    gray: '#666666', teal: '#00695C', pink: '#AD1457', brown: '#795548',
     red: '#C62828',
     orange: '#B45309',
     green: '#2E7D32',
@@ -39,6 +40,7 @@ export const TEXT_COLORS: Record<ThemeName, Record<TextColorName, `#${string}`>>
     purple: '#6A1B9A',
   },
   dark: {
+    gray: '#A3A3A3', teal: '#80CBC4', pink: '#F48FB1', brown: '#BCAAA4',
     red: '#FF8A80',
     orange: '#FFB74D',
     green: '#81C784',
@@ -48,9 +50,15 @@ export const TEXT_COLORS: Record<ThemeName, Record<TextColorName, `#${string}`>>
 };
 
 export const TEXT_COLOR_LABELS: Record<TextColorName, string> = {
+  gray: 'Серый', teal: 'Бирюзовый', pink: 'Розовый', brown: 'Коричневый',
   red: 'Красный',
   orange: 'Оранжевый',
   green: 'Зелёный',
   blue: 'Синий',
   purple: 'Фиолетовый',
 };
+
+export function rowTextColor(item: import('./checklist').Item, theme: ThemeName, checkedColor: TextColorName = 'gray') {
+  const name = item.done ? checkedColor : item.color;
+  return name ? TEXT_COLORS[theme][name] : THEMES[theme].text;
+}

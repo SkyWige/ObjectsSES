@@ -17,12 +17,13 @@ import {
   isResetDue,
   Item,
   reminderTime,
+  monthlyReminder,
   taskCount,
   toggleItem,
 } from './checklist';
 import { syncReminder } from './reminder';
 import { loadChecklist, saveChecklist } from './storage';
-import { TEXT_COLORS, ThemeName, THEMES } from './theme';
+import { rowTextColor, ThemeName, THEMES } from './theme';
 
 const LIST_WIDGET = 'ChecklistList';
 const SUMMARY_WIDGET = 'ChecklistSummary';
@@ -40,8 +41,8 @@ function statusLine(list: Checklist): string {
   return tasks > 0 ? `Выполнено ${doneCount(list)} из ${tasks}` : 'Нет строк с галочками';
 }
 
-function clearIsOffered(list: Checklist): boolean {
-  return isResetDue(list, Date.now()) && hasTicks(list);
+function clearIsOffered(list: Checklist, now: number): boolean {
+  return isResetDue(list, now) && hasTicks(list);
 }
 
 function ClearButton({ theme }: { theme: ThemeName }) {
@@ -64,9 +65,9 @@ function ClearButton({ theme }: { theme: ThemeName }) {
   );
 }
 
-function ListRow({ item, theme }: { item: Item; theme: ThemeName }) {
+function ListRow({ item, theme, checkedColor }: { item: Item; theme: ThemeName; checkedColor?: Item['color'] }) {
   const colors = palette(theme);
-  const rowColor = item.color ? TEXT_COLORS[theme][item.color] : colors.text;
+  const rowColor = rowTextColor(item, theme, checkedColor);
   return (
     <FlexWidget
       style={{
@@ -98,14 +99,14 @@ function ListRow({ item, theme }: { item: Item; theme: ThemeName }) {
         style={{
           width: 'match_parent',
           fontSize: 15,
-          color: item.done && !item.color ? colors.muted : rowColor,
+          color: rowColor,
         }}
       />
     </FlexWidget>
   );
 }
 
-function ChecklistListWidget({ list, theme }: { list: Checklist; theme: ThemeName }) {
+function ChecklistListWidget({ list, theme, now }: { list: Checklist; theme: ThemeName; now: number }) {
   const colors = palette(theme);
   return (
     <FlexWidget
@@ -122,11 +123,11 @@ function ChecklistListWidget({ list, theme }: { list: Checklist; theme: ThemeNam
         clickAction="OPEN_APP"
         style={{ width: 'match_parent', fontSize: 13, color: colors.muted, marginBottom: 4 }}
       />
-      {clearIsOffered(list) && <ClearButton theme={theme} />}
+      {clearIsOffered(list, now) && <ClearButton theme={theme} />}
       {list.items.length > 0 ? (
         <ListWidget style={{ width: 'match_parent', height: 'match_parent', marginTop: 4 }}>
           {list.items.map((item) => (
-            <ListRow key={item.id} item={item} theme={theme} />
+            <ListRow key={item.id} item={item} theme={theme} checkedColor={list.checkedColor} />
           ))}
         </ListWidget>
       ) : (
@@ -140,9 +141,9 @@ function ChecklistListWidget({ list, theme }: { list: Checklist; theme: ThemeNam
   );
 }
 
-function ChecklistSummaryWidget({ list, theme }: { list: Checklist; theme: ThemeName }) {
+function ChecklistSummaryWidget({ list, theme, now }: { list: Checklist; theme: ThemeName; now: number }) {
   const colors = palette(theme);
-  const due = isResetDue(list, Date.now());
+  const due = isResetDue(list, now);
   return (
     <FlexWidget
       clickAction="OPEN_APP"
@@ -161,10 +162,10 @@ function ChecklistSummaryWidget({ list, theme }: { list: Checklist; theme: Theme
         truncate="END"
         style={{ fontSize: 15, fontWeight: '600', color: colors.text }}
       />
-      {clearIsOffered(list) ? (
+      {clearIsOffered(list, now) ? (
         <ClearButton theme={theme} />
       ) : (
-        !due && (
+        monthlyReminder(list).enabled && !due && (
           <TextWidget
             text={`Напоминание: ${formatDay(list.nextResetAt)}`}
             maxLines={1}
@@ -178,10 +179,11 @@ function ChecklistSummaryWidget({ list, theme }: { list: Checklist; theme: Theme
 }
 
 function render(widgetName: string, list: Checklist) {
+  const now = Date.now();
   const Widget = widgetName === SUMMARY_WIDGET ? ChecklistSummaryWidget : ChecklistListWidget;
   return {
-    light: <Widget list={list} theme="light" />,
-    dark: <Widget list={list} theme="dark" />,
+    light: <Widget now={now} list={list} theme="light" />,
+    dark: <Widget now={now} list={list} theme="dark" />,
   };
 }
 
@@ -205,7 +207,7 @@ const handler: WidgetTaskHandler = async ({
     if (list !== before) {
       await saveChecklist(list);
       updateWidgets(list);
-      const at = hasTicks(list) ? reminderTime(list, Date.now()) : null;
+      const at = monthlyReminder(list).enabled && hasTicks(list) ? reminderTime(list, Date.now()) : null;
       await syncReminder(at, { ask: false }).catch(() => {});
     }
   }

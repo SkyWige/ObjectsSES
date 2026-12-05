@@ -28,7 +28,7 @@ import {
 } from './checklist';
 import { CheckBox, KindPicker } from './controls';
 import { deletePhotoFiles, photoUri, pickPhotos, takePhoto } from './photos';
-import { Colors, TEXT_COLOR_LABELS, TEXT_COLORS, ThemeName } from './theme';
+import { Colors, rowTextColor, TEXT_COLOR_LABELS, TEXT_COLORS, ThemeName } from './theme';
 
 const CONFIRM_MS = 3_000;
 const MAX_TEXT_LENGTH = 5_000;
@@ -109,6 +109,7 @@ function NoteEditor({
 
 type Props = {
   item: Item;
+  checkedColor?: Item['color'];
   colors: Colors;
   themeName: ThemeName;
   onClose: () => void;
@@ -120,6 +121,7 @@ type Props = {
 
 export function DetailScreen({
   item,
+  checkedColor,
   colors,
   themeName,
   onClose,
@@ -172,7 +174,7 @@ export function DetailScreen({
     }
   };
 
-  const titleColor = item.color ? TEXT_COLORS[themeName][item.color] : colors.text;
+  const titleColor = rowTextColor(item, themeName, checkedColor);
   const photos = item.photos ?? [];
   const notes = item.notes ?? [];
   const isTask = item.kind !== 'text';
@@ -231,6 +233,17 @@ export function DetailScreen({
                   : 'Не отмечено'}
               </Text>
             </Pressable>
+          )}
+
+          {(isTask || !!item.history?.length) && (
+            <View>
+              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>История отметок</Text>
+              {item.history?.length ? item.history.map((time, index) => (
+                <Text key={index} style={{ color: colors.text, paddingVertical: 3 }}>
+                  {new Date(time).toLocaleString('ru-RU')}
+                </Text>
+              )) : <Text style={{ color: colors.muted }}>Пока нет сохранённых отметок</Text>}
+            </View>
           )}
 
           <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>
