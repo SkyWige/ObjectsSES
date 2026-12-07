@@ -21,7 +21,7 @@ import {
   clearTicks,
   configureReminder,
   monthlyReminder,
-  moveItem,
+  moveToRow,
   createChecklist,
   doneCount,
   formatDay,
@@ -41,6 +41,7 @@ import { DetailScreen } from './src/DetailScreen';
 import { deletePhotoFiles } from './src/photos';
 import { onClearRequest, syncReminder, takeClearRequest } from './src/reminder';
 import { loadChecklist, saveChecklist } from './src/storage';
+import { ReorderList } from './src/ReorderList';
 import { Settings } from './src/Settings';
 import { Colors, rowTextColor, ThemeName, THEMES } from './src/theme';
 import { updateWidgets } from './src/widgetBridge';
@@ -270,7 +271,7 @@ function ChecklistScreen() {
           <Pressable accessibilityRole="button" style={styles.clearButton} onPress={() => setSettingsOpen(true)}>
             <Text style={[styles.clearLabel, { color: colors.accent }]}>Настройки</Text>
           </Pressable>
-          {list.items.length > 1 && <Pressable accessibilityRole="button" style={styles.clearButton} onPress={() => setSorting(!sorting)}>
+          {(sorting || list.items.length > 1) && <Pressable accessibilityRole="button" style={styles.clearButton} onPress={() => { Keyboard.dismiss(); setSorting(!sorting); }}>
             <Text style={[styles.clearLabel, { color: colors.accent }]}>{sorting ? 'Готово' : 'Изменить порядок'}</Text>
           </Pressable>}
         </View>
@@ -314,7 +315,8 @@ function ChecklistScreen() {
         </View>
       )}
 
-      <FlatList
+      {sorting ? <ReorderList items={list.items} theme={themeName} checkedColor={list.checkedColor}
+        onDrop={(id, target) => setList(current => current && moveToRow(current, id, target))} /> : <FlatList
         ref={listRef}
         data={list.items}
         keyExtractor={(item) => item.id}
@@ -332,9 +334,7 @@ function ChecklistScreen() {
             Здесь пока пусто. Добавьте первую строку внизу.
           </Text>
         }
-        renderItem={({ item, index }) => (
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <View style={{ flex: 1 }}>
+        renderItem={({ item }) => (
           <Row
             item={item}
             checkedColor={list.checkedColor}
@@ -345,19 +345,8 @@ function ChecklistScreen() {
             }
             onOpen={() => setOpenId(item.id)}
           />
-          </View>
-          {sorting && list.items.length > 1 && ([-1, 1] as const).map((direction) => {
-            const disabled = index + direction < 0 || index + direction >= list.items.length;
-            return <Pressable key={direction} accessibilityRole="button" disabled={disabled}
-              accessibilityLabel={`${direction < 0 ? 'Поднять' : 'Опустить'}: ${item.title}`}
-              onPress={() => setList((current) => current && moveItem(current, item.id, direction))}
-              style={{ width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.3 : 1 }}>
-              <Text style={{ color: colors.accent, fontSize: 22 }}>{direction < 0 ? '↑' : '↓'}</Text>
-            </Pressable>;
-          })}
-          </View>
         )}
-      />
+      />}
 
       {saveFailed && (
         <Text style={[styles.saveError, { color: colors.danger }]}>

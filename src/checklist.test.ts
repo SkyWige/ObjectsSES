@@ -8,7 +8,9 @@ import {
   addPhotos,
   clearTicks,
   configureReminder,
-  moveItem,
+  moveToRow,
+  markDate,
+  editMark,
   createChecklist,
   doneCount,
   editNote,
@@ -211,11 +213,11 @@ test('old timestamp is imported once and all check events survive clearing and k
 
 test('task and text rows can trade places and stop at list boundaries', () => {
   const list = addItem(withTickedItem(at(2026, 12, 5)), 'B', 'b', 'text');
-  const moved = moveItem(list, 'b', -1);
+  const moved = moveToRow(list, 'b', 'a');
   assert.deepEqual(moved.items, [list.items[1], list.items[0]]);
-  assert.equal(moveItem(moved, 'b', -1), moved);
-  assert.equal(moveItem(moved, 'a', 1), moved);
-  assert.deepEqual(moveItem(moved, 'b', 1), list);
+  assert.equal(moveToRow(moved, 'b', 'b'), moved);
+  assert.equal(moveToRow(moved, 'a', 'missing'), moved);
+  assert.deepEqual(moveToRow(moved, 'b', 'a'), list);
   assert.deepEqual(parseChecklist(JSON.stringify(moved)), moved);
 });
 
@@ -232,4 +234,28 @@ test('custom monthly time clamps in February and returns to the 31st in March', 
   assert.equal(isResetDue(off, due), false);
   assert.equal(hasTicks(off), true);
   assert.deepEqual(parseChecklist(JSON.stringify({ ...off, checkedColor: 'teal' }))?.checkedColor, 'teal');
+});
+
+test('drop a row across several positions in either direction', () => {
+  const list = ['a', 'b', 'c', 'd'].reduce((current, id) => addItem(current, id, id), createChecklist(0));
+  const moved = moveToRow(list, 'a', 'd');
+  assert.deepEqual(moved.items.map(item => item.id), ['b', 'c', 'd', 'a']);
+  assert.deepEqual(moveToRow(moved, 'a', 'b'), list);
+});
+
+test('backdating keeps the active check linked to its event, including duplicate dates', () => {
+  const item = { id: 'x', title: 'X', done: true, doneAt: 200, history: [200, 100] };
+  const edited = editMark(item, 0, 200, 50);
+  assert.equal(edited.doneAt, 50);
+  assert.deepEqual(edited.history, [50, 100]);
+  assert.equal(editMark(edited, 0, 200, 400), edited);
+  assert.deepEqual(editMark(edited, 1, 100, 50).history, [50, 50]);
+  assert.equal(editMark({ ...edited, done: false, doneAt: undefined }, 0, 50, 60).doneAt, undefined);
+});
+
+test('local mark dates reject impossible dates and times', () => {
+  assert.equal(markDate('29.02.2028', '08:45'), new Date(2028, 1, 29, 8, 45).getTime());
+  assert.equal(markDate('29.02.2027', '08:45'), null);
+  assert.equal(markDate('31.04.2027', '23:59'), null);
+  assert.equal(markDate('30.04.2027', '24:00'), null);
 });

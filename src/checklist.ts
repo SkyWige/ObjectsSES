@@ -118,13 +118,34 @@ export function addItem(
   return { ...list, items: [...list.items, item] };
 }
 
-export function moveItem(list: Checklist, id: string, direction: -1 | 1): Checklist {
-  const index = list.items.findIndex((item) => item.id === id);
-  const target = index + direction;
-  if (index < 0 || target < 0 || target >= list.items.length) return list;
+export function moveToRow(list: Checklist, id: string, targetId: string): Checklist {
+  const from = list.items.findIndex(item => item.id === id);
+  const to = list.items.findIndex(item => item.id === targetId);
+  if (from < 0 || to < 0 || from === to) return list;
   const items = [...list.items];
-  [items[index], items[target]] = [items[target], items[index]];
+  const [moved] = items.splice(from, 1);
+  items.splice(to, 0, moved);
   return { ...list, items };
+}
+
+export function editMark(item: Item, index: number, original: number, time: number): Item {
+  if (item.history?.[index] !== original || !Number.isFinite(time)) return item;
+  const history = [...item.history];
+  history[index] = time;
+  // Storage order identifies check events even when the corrected dates cross.
+  return { ...item, history, ...(index === 0 && item.done ? { doneAt: time } : {}) };
+}
+
+export function markDate(date: string, clock: string): number | null {
+  const parts = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(date.trim());
+  const hours = /^(\d{2}):(\d{2})$/.exec(clock.trim());
+  if (!parts || !hours) return null;
+  const [day, month, year] = parts.slice(1).map(Number);
+  const [hour, minute] = hours.slice(1).map(Number);
+  const result = new Date(year, month - 1, day, hour, minute);
+  if (result.getFullYear() !== year || result.getMonth() !== month - 1 ||
+      result.getDate() !== day || result.getHours() !== hour || result.getMinutes() !== minute) return null;
+  return result.getTime();
 }
 
 /** A blank title is ignored, so clearing the text cannot lose the row by accident. */

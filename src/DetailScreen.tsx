@@ -26,6 +26,7 @@ import {
   withColor,
   withKind,
 } from './checklist';
+import { MarkHistory } from './MarkHistory';
 import { CheckBox, KindPicker } from './controls';
 import { deletePhotoFiles, photoUri, pickPhotos, takePhoto } from './photos';
 import { Colors, rowTextColor, TEXT_COLOR_LABELS, TEXT_COLORS, ThemeName } from './theme';
@@ -236,14 +237,7 @@ export function DetailScreen({
           )}
 
           {(isTask || !!item.history?.length) && (
-            <View>
-              <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>История отметок</Text>
-              {item.history?.length ? item.history.map((time, index) => (
-                <Text key={index} style={{ color: colors.text, paddingVertical: 3 }}>
-                  {new Date(time).toLocaleString('ru-RU')}
-                </Text>
-              )) : <Text style={{ color: colors.muted }}>Пока нет сохранённых отметок</Text>}
-            </View>
+            <MarkHistory item={item} colors={colors} onUpdate={onUpdate} />
           )}
 
           <Text accessibilityRole="header" style={[styles.sectionTitle, { color: colors.text }]}>
